@@ -98,6 +98,7 @@
         .blue .team-title { color: #4d94ff; }
 
         .percent-val { font-size: 36px; font-weight: 900; }
+        .odds-tag { font-size: 13px; font-weight: bold; color: #ffd700; margin-top: -10px; }
         .total-pts { font-size: 12px; color: #a0a5b5; background: rgba(0,0,0,0.6); padding: 4px 10px; border-radius: 12px; }
 
         .chip-section {
@@ -196,11 +197,13 @@
         <div id="btnRed" class="team-card red" onclick="vote('red')">
             <div class="team-title">🔴 RED</div>
             <div id="pRed" class="percent-val">50%</div>
+            <div id="oddsRed" class="odds-tag">예상 2배</div>
             <div id="cRed" class="total-pts">0 P</div>
         </div>
         <div id="btnBlue" class="team-card blue" onclick="vote('blue')">
             <div class="team-title">🔵 BLUE</div>
             <div id="pBlue" class="percent-val">50%</div>
+            <div id="oddsBlue" class="odds-tag">예상 2배</div>
             <div id="cBlue" class="total-pts">0 P</div>
         </div>
     </div>
@@ -232,9 +235,12 @@
     <div id="adminModal" class="modal-overlay">
         <h3 style="color: #ffd700; text-align: center;">👑 관리자 제어판</h3>
         
+        <!-- 투표 마감 / 재개 토글 버튼 -->
+        <button id="toggleCloseBtn" class="action-btn" style="border-color: #ff9800; color: #ff9800;" onclick="toggleBettingClose()">🔒 투표 마감하기</button>
+
         <div style="display:flex; gap:8px;">
-            <button class="action-btn settle-red" style="flex:1;" onclick="settleWinner('red')">🏆 RED 승리</button>
-            <button class="action-btn settle-blue" style="flex:1;" onclick="settleWinner('blue')">🏆 BLUE 승리</button>
+            <button class="action-btn settle-red" style="flex:1;" onclick="settleWinner('red')">🏆 RED 승리 정산</button>
+            <button class="action-btn settle-blue" style="flex:1;" onclick="settleWinner('blue')">🏆 BLUE 승리 정산</button>
         </div>
 
         <button class="action-btn" onclick="giveAllUsers(1000)">🎁 모든 사용자에게 +1000P 지급</button>
@@ -242,7 +248,7 @@
         <button class="action-btn" style="border-color: #ffd700; color: #ffd700;" onclick="resetAllMoney()">💣 모든 사람 돈 초기화 (1000P)</button>
         
         <h4 style="margin-top: 6px; font-size: 12px; color: #aaa;">현재 접속자 (<span id="onlineCount">0</span>명 온라인)</h4>
-        <div id="userListContainer" style="display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;"></div>
+        <div id="userListContainer" style="display:flex; flex-direction:column; gap:6px; max-height:200px; overflow-y:auto;"></div>
 
         <button class="close-btn" onclick="closeAdmin()">닫기</button>
     </div>
@@ -255,287 +261,4 @@
         databaseURL: "https://firstdb-4a3c9-default-rtdb.europe-west1.firebasedatabase.app",
         projectId: "firstdb-4a3c9",
         storageBucket: "firstdb-4a3c9.firebasestorage.app",
-        messagingSenderId: "821652794885",
-        appId: "1:821652794885:web:678488cac08c5ba9acf66c"
-    };
-
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
-
-    let myId = localStorage.getItem('appUserId');
-    if (!myId) {
-        myId = 'U_' + Math.floor(100000 + Math.random() * 900000);
-        localStorage.setItem('appUserId', myId);
-    }
-
-    let myNick = localStorage.getItem('appUserNick');
-    let myCurrentPoints = 0;
-    let myVotedTeam = null;
-    let myInvestedAmount = 0;
-    let selectedAmount = 50;
-
-    if (myNick && myNick.trim() !== "") {
-        document.getElementById('nickModal').style.display = 'none';
-        initUserSession();
-    }
-
-    function saveNickname() {
-        const inputEl = document.getElementById('nickInput');
-        const val = inputEl.value.trim();
-        if (!val) { 
-            alert("닉네임을 입력해주세요!"); 
-            return; 
-        }
-        
-        myNick = val;
-        localStorage.setItem('appUserNick', myNick);
-        document.getElementById('nickModal').style.display = 'none';
-        
-        db.ref('users/' + myId).update({ name: myNick });
-        
-        initUserSession();
-    }
-
-    function initUserSession() {
-        document.getElementById('myNickDisplay').innerText = "👤 " + myNick;
-        const userRef = db.ref('users/' + myId);
-
-        userRef.on('value', (snapshot) => {
-            const val = snapshot.val();
-            if (!val) {
-                userRef.set({ name: myNick, points: 1000, votedTeam: null, investedAmount: 0, online: true });
-                myCurrentPoints = 1000;
-                myVotedTeam = null;
-                myInvestedAmount = 0;
-            } else {
-                myCurrentPoints = val.points || 0;
-                myVotedTeam = val.votedTeam || null;
-                myInvestedAmount = val.investedAmount || 0;
-                if (val.name !== myNick) {
-                    userRef.update({ name: myNick });
-                }
-            }
-            
-            document.getElementById('myPoint').innerText = myCurrentPoints.toLocaleString();
-            updateUIState();
-        });
-
-        const connectedRef = db.ref('.info/connected');
-        connectedRef.on('value', (snap) => {
-            if (snap.val() === true) {
-                const conRef = db.ref('users/' + myId + '/online');
-                conRef.onDisconnect().set(false);
-                conRef.set(true);
-            }
-        });
-    }
-
-    function updateUIState() {
-        const btnRed = document.getElementById('btnRed');
-        const btnBlue = document.getElementById('btnBlue');
-        const statusMsg = document.getElementById('statusMsg');
-
-        btnRed.classList.remove('locked');
-        btnBlue.classList.remove('locked');
-
-        if (myVotedTeam === 'red') {
-            btnBlue.classList.add('locked');
-            statusMsg.innerText = `🔴 RED팀 선택됨 (누적 투자: ${myInvestedAmount.toLocaleString()}P)`;
-        } else if (myVotedTeam === 'blue') {
-            btnRed.classList.add('locked');
-            statusMsg.innerText = `🔵 BLUE팀 선택됨 (누적 투자: ${myInvestedAmount.toLocaleString()}P)`;
-        } else {
-            statusMsg.innerText = "원하는 팀을 터치해 투자하세요!";
-        }
-    }
-
-    function selectChip(amount, el) {
-        selectedAmount = amount;
-        document.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
-        el.classList.add('selected');
-    }
-
-    function vote(team) {
-        if (!myNick) return;
-        
-        if (myVotedTeam && myVotedTeam !== team) {
-            alert(`❌ 이미 ${myVotedTeam === 'red' ? 'RED' : 'BLUE'}팀을 선택하셨습니다!\n반대편 팀에는 투표할 수 없습니다.`);
-            return;
-        }
-
-        if (myCurrentPoints < selectedAmount) {
-            alert("❌ 잔여 포인트가 부족합니다!");
-            return;
-        }
-
-        const newPoints = myCurrentPoints - selectedAmount;
-        const newInvested = myInvestedAmount + selectedAmount;
-
-        db.ref('users/' + myId).update({
-            points: newPoints,
-            votedTeam: team,
-            investedAmount: newInvested
-        });
-
-        db.ref('votes/' + team).transaction((current) => (current || 0) + selectedAmount);
-    }
-
-    db.ref('votes').on('value', (snapshot) => {
-        const data = snapshot.val() || { red: 0, blue: 0 };
-        const red = data.red || 0;
-        const blue = data.blue || 0;
-        const total = red + blue;
-
-        let rP = 50, bP = 50;
-        if (total > 0) {
-            rP = Math.round((red / total) * 100);
-            bP = 100 - rP;
-        }
-
-        document.getElementById('pRed').innerText = rP + '%';
-        document.getElementById('pBlue').innerText = bP + '%';
-        document.getElementById('cRed').innerText = red.toLocaleString() + ' P';
-        document.getElementById('cBlue').innerText = blue.toLocaleString() + ' P';
-    });
-
-    // --- 👑 관리자 시스템 ---
-    const ADMIN_PIN = "0427";
-
-    function tryAdminAccess() {
-        const pin = prompt("관리자 비밀번호를 입력하세요:");
-        if (pin === ADMIN_PIN) {
-            document.getElementById('adminModal').style.display = 'flex';
-            listenUserList();
-        } else if (pin) {
-            alert("비밀번호가 올바르지 않습니다.");
-        }
-    }
-
-    function closeAdmin() {
-        document.getElementById('adminModal').style.display = 'none';
-    }
-
-    function settleWinner(winningTeam) {
-        const teamTitle = winningTeam === 'red' ? '🔴 RED' : '🔵 BLUE';
-        if (!confirm(`${teamTitle} 팀의 승리로 정산하시겠습니까?\n승리 팀에게 2배 배팅금이 지급되며 다음 라운드로 리셋됩니다.`)) return;
-
-        db.ref('users').once('value', (snapshot) => {
-            const users = snapshot.val() || {};
-            const updates = {};
-
-            Object.keys(users).forEach(uid => {
-                const u = users[uid];
-                let currentPts = u.points || 0;
-                const invested = u.investedAmount || 0;
-
-                if (u.votedTeam === winningTeam && invested > 0) {
-                    currentPts += (invested * 2);
-                }
-
-                updates[`users/${uid}/points`] = currentPts;
-                updates[`users/${uid}/votedTeam`] = null;
-                updates[`users/${uid}/investedAmount`] = 0;
-            });
-
-            updates['votes/red'] = 0;
-            updates['votes/blue'] = 0;
-
-            db.ref().update(updates, (err) => {
-                if (!err) {
-                    alert(`🎉 ${teamTitle} 승리 정산이 완료되었습니다!`);
-                } else {
-                    alert("정산 처리 중 오류가 발생했습니다.");
-                }
-            });
-        });
-    }
-
-    function listenUserList() {
-        db.ref('users').on('value', (snapshot) => {
-            const users = snapshot.val() || {};
-            const container = document.getElementById('userListContainer');
-            container.innerHTML = '';
-
-            let onlineUsersCount = 0;
-
-            Object.keys(users).forEach(uid => {
-                const u = users[uid];
-                const isOnline = u.online === true;
-                if (isOnline) onlineUsersCount++;
-
-                const votedStr = u.votedTeam ? (u.votedTeam === 'red' ? '🔴' : '🔵') : '⚪';
-
-                const item = document.createElement('div');
-                item.className = 'admin-user-item';
-                item.innerHTML = `
-                    <div>
-                        <span>${isOnline ? '🟢' : '⚫'} <b>${u.name || '익명'}</b> [${votedStr}]</span>
-                        <div style="font-size: 10px; color: #aaa;">잔여: ${u.points || 0}P | 투자: ${u.investedAmount || 0}P</div>
-                    </div>
-                    <button style="padding:4px 8px; background:#00f0ff; border:none; border-radius:4px; font-weight:bold; cursor:pointer;" onclick="givePoints('${uid}', 500)">+500P</button>
-                `;
-                container.appendChild(item);
-            });
-
-            document.getElementById('onlineCount').innerText = onlineUsersCount;
-        });
-    }
-
-    function givePoints(targetUid, amount) {
-        db.ref('users/' + targetUid + '/points').transaction((pts) => (pts || 0) + amount);
-    }
-
-    function giveAllUsers(amount) {
-        db.ref('users').once('value', (snapshot) => {
-            const users = snapshot.val() || {};
-            Object.keys(users).forEach(uid => {
-                db.ref('users/' + uid + '/points').transaction((pts) => (pts || 0) + amount);
-            });
-            alert(`모든 접속자에게 ${amount}P 지급 완료!`);
-        });
-    }
-
-    function resetVotes() {
-        if (confirm("정산 없이 투표 상태와 수치만 0으로 리셋하시겠습니까?")) {
-            db.ref('votes').set({ red: 0, blue: 0 });
-            db.ref('users').once('value', (snapshot) => {
-                const users = snapshot.val() || {};
-                const updates = {};
-                Object.keys(users).forEach(uid => {
-                    updates[`users/${uid}/votedTeam`] = null;
-                    updates[`users/${uid}/investedAmount`] = 0;
-                });
-                db.ref().update(updates);
-            });
-            alert("투표가 초기화되었습니다.");
-        }
-    }
-
-    function resetAllMoney(initialPoints = 1000) {
-        if (!confirm(`모든 사용자의 포인트를 ${initialPoints}P로 초기화하고 투표 내역을 비우시겠습니까?`)) return;
-
-        db.ref('users').once('value', (snapshot) => {
-            const users = snapshot.val() || {};
-            const updates = {
-                'votes/red': 0,
-                'votes/blue': 0
-            };
-
-            Object.keys(users).forEach(uid => {
-                updates[`users/${uid}/points`] = initialPoints;
-                updates[`users/${uid}/votedTeam`] = null;
-                updates[`users/${uid}/investedAmount`] = 0;
-            });
-
-            db.ref().update(updates, (err) => {
-                if (!err) {
-                    alert(`모든 사용자 돈이 ${initialPoints}P로 초기화되었습니다!`);
-                } else {
-                    alert("초기화 중 오류가 발생했습니다.");
-                }
-            });
-        });
-    }
-</script>
-</body>
-</html>
+        messagingSenderId: "8216527
